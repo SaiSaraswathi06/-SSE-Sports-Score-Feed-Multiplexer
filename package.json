@@ -1,0 +1,18 @@
+{
+  "name": "sse-multiplexer",
+  "version": "1.0.0",
+  "description": "SSE Feed Multiplexer",
+  "main": "index.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "jest"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.18.2"
+  },
+  "devDependencies": {
+    "jest": "^29.6.0",
+    "supertest": "^6.3.3"
+  }
+}

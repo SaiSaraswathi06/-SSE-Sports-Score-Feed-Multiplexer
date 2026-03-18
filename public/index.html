@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SSE Sports Score Feed Multiplexer</title>
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f4f4f9; padding: 20px; transition: 0.3s; }
+        .header { display: flex; justify-content: space-between; align-items: center; background: white; padding: 10px 20px; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); margin-bottom: 20px; }
+        .status-indicator { font-weight: bold; padding: 5px 10px; border-radius: 5px; color: white; transition: 0.3s;}
+        .status-indicator[data-status="connected"] { background-color: #28a745; }
+        .status-indicator[data-status="reconnecting"] { background-color: #ffc107; color: black; }
+        .status-indicator[data-status="disconnected"] { background-color: #dc3545; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+        .card { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 6px 12px rgba(0,0,0,0.08); text-align: center; }
+        .teams { display: flex; justify-content: space-around; margin-bottom: 20px; font-size: 1.2rem; font-weight: bold; }
+        .scores { display: flex; justify-content: space-around; font-size: 2.5rem; color: #333; }
+        .clock { margin-top: 15px; color: #888; font-size: 0.9rem; }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <h1>Live Sports Scores</h1>
+        <div id="status" data-testid="connection-status" data-status="disconnected" class="status-indicator">Disconnected</div>
+    </div>
+
+    <div class="grid" id="scorecards-container">
+        <!-- Rendered via JS -->
+    </div>
+
+    <script>
+        const statusEl = document.getElementById('status');
+        const container = document.getElementById('scorecards-container');
+        
+        // Track rendered cards to avoid full DOM re-renders
+        const scorecards = {};
+
+        function createScorecard(data) {
+            const card = document.createElement('div');
+            card.className = 'card';
+            card.setAttribute('data-testid', `scorecard-${data.game_id}`);
+            
+            card.innerHTML = `
+                <div class="teams">
+                    <div>${data.home_team}</div>
+                    <span> - </span>
+                    <div>${data.away_team}</div>
+                </div>
+                <div class="scores">
+                    <div data-testid="score-home-${data.game_id}">${data.home_score}</div>
+                    <div data-testid="score-away-${data.game_id}">${data.away_score}</div>
+                </div>
+                <div class="clock" id="clock-${data.game_id}">${data.game_clock}</div>
+            `;
+            container.appendChild(card);
+            scorecards[data.game_id] = {
+                homeEl: card.querySelector(`[data-testid="score-home-${data.game_id}"]`),
+                awayEl: card.querySelector(`[data-testid="score-away-${data.game_id}"]`),
+                clockEl: card.querySelector(`#clock-${data.game_id}`)
+            };
+        }
+
+        function updateScore(data) {
+            const els = scorecards[data.game_id];
+            if (els) {
+                if (els.homeEl.textContent != data.home_score) els.homeEl.textContent = data.home_score;
+                if (els.awayEl.textContent != data.away_score) els.awayEl.textContent = data.away_score;
+                if (els.clockEl.textContent != data.game_clock) els.clockEl.textContent = data.game_clock;
+            } else {
+                createScorecard(data);
+            }
+        }
+
+        function updateConnectionState(state) {
+            statusEl.setAttribute('data-status', state);
+            statusEl.textContent = state.charAt(0).toUpperCase() + state.slice(1);
+        }
+
+        function initSSE() {
+            updateConnectionState('reconnecting');
+            
+            const evtSource = new EventSource('/events');
+
+            evtSource.onopen = () => {
+                updateConnectionState('connected');
+            };
+
+            evtSource.onerror = () => {
+                if (evtSource.readyState === EventSource.CONNECTING) {
+                    updateConnectionState('reconnecting');
+                } else {
+                    updateConnectionState('disconnected');
+                }
+            };
+
+            // Custom event listeners
+            evtSource.addEventListener('initial_state', (e) => {
+                const data = JSON.parse(e.data);
+                if (!scorecards[data.game_id]) {
+                    createScorecard(data);
+                } else {
+                    updateScore(data);
+                }
+            });
+
+            evtSource.addEventListener('score_update', (e) => {
+                const data = JSON.parse(e.data);
+                updateScore(data);
+            });
+            
+            // Standard message listener (fallback if event names fail)
+            evtSource.onmessage = (e) => {
+                // Heartbeats (empty comments like `: ping`) shouldn't trigger this, but just in case
+                if (!e.data) return; 
+            };
+        }
+
+        initSSE();
+    </script>
+</body>
+</html>
